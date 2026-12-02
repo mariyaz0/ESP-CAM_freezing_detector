@@ -1,0 +1,3 @@
+# Laptop-side tools for the workshop (capture + plotting). Not for the board.
+pyserial
+matplotlib
