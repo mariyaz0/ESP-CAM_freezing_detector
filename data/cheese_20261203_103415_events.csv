@@ -1,0 +1,10 @@
+game_s,round,event,value
+0.000,0,countdown,
+0.001,1,round,700
+4.901,1,cheese,1
+6.908,1,cheese,2
+8.480,1,tone,700
+9.189,1,watch,
+13.593,1,watch2,
+13.906,1,caught,2.21
+13.906,1,lose,

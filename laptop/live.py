@@ -13,7 +13,7 @@
 #   as capture.py), so one run gives you the live view AND the M2 log.
 #   Ctrl-C stops the board and prints a summary of the session.
 #
-#   THRESHOLD and MIN_BOUT_MS are read from board/motion_log.py, so they match
+#   DETECT, MOVE_T, THRESHOLD and MIN_BOUT_MS are read from board/motion_log.py, so they match
 #   the board - as long as that file is uploaded (MicroPico: Upload project).
 #
 # BEFORE YOU RUN IT
@@ -48,13 +48,16 @@ GREEN, YELLOW, BOLD, RESET = "\033[92m", "\033[93m", "\033[1m", "\033[0m"
 
 
 def read_setting(name, default):
-    # Read e.g. "THRESHOLD = 5000" from board/motion_log.py
+    # Read e.g. THRESHOLD = 5000, MOVE_T = 0.5 or DETECT = "track" from board/motion_log.py
     try:
         with open(BOARD_FILE, encoding="utf-8") as f:
             for line in f:
-                m = re.match(r"^\s*%s\s*=\s*([0-9]+)" % name, line)
+                m = re.match(r'^\s*%s\s*=\s*("[^"]*"|[0-9.]+)' % name, line)
                 if m:
-                    return int(m.group(1))
+                    v = m.group(1)
+                    if v.startswith('"'):
+                        return v.strip('"')
+                    return float(v) if "." in v else int(v)
     except OSError:
         pass
     return default
@@ -62,10 +65,12 @@ def read_setting(name, default):
 
 THRESHOLD = read_setting("THRESHOLD", 10000)
 MIN_BOUT_MS = read_setting("MIN_BOUT_MS", 2000)
+DETECT = read_setting("DETECT", "motion")
+MOVE_T = read_setting("MOVE_T", 0.5)
 
 
-def bar(score):
-    n = int(round(score / THRESHOLD * BAR_AT_THRESHOLD))
+def bar(score, limit):
+    n = int(round(score / limit * BAR_AT_THRESHOLD))
     n = max(0, min(BAR_LEN, n))
     cells = ["#" if i < n else "-" for i in range(BAR_LEN)]
     cells.insert(BAR_AT_THRESHOLD, "|")
@@ -104,7 +109,10 @@ def main():
     except serial.SerialException as e:
         sys.exit("cannot open {}: {}\nIs MicroPico still connected? Disconnect it first.".format(port, e))
 
-    print("THRESHOLD = {}, MIN_BOUT_MS = {} (from board/motion_log.py)".format(THRESHOLD, MIN_BOUT_MS))
+    if DETECT == "track":
+        print("DETECT = track: still = object moves < {} px per frame, MIN_BOUT_MS = {} (from board/motion_log.py)".format(MOVE_T, MIN_BOUT_MS))
+    else:
+        print("DETECT = motion: THRESHOLD = {}, MIN_BOUT_MS = {} (from board/motion_log.py)".format(THRESHOLD, MIN_BOUT_MS))
     print("starting the board (about 5 s: boot + 3 s camera warm-up) ...")
     wait_for_prompt(ser)
     time.sleep(0.3)
@@ -126,6 +134,12 @@ def main():
     frame_times = []             # board timestamp of every frame, ms
     t = 0
     motion = 0
+    changed = 0
+    changes = []
+    x = y = None
+    move = None
+    moves = []
+    lost = 0
     try:
         while True:
             line = ser.readline().decode("utf-8", errors="replace").strip()
@@ -145,25 +159,46 @@ def main():
                 motion = value
                 motions.append(value)
                 frame_times.append(t)
+            elif sensor == "changed":
+                changed = value
+                changes.append(value)
+                x = y = move = None
+            elif sensor == "x":
+                x = value
+            elif sensor == "y":
+                y = value
+            elif sensor == "move":
+                move = value
+                moves.append(value)
+            elif sensor == "objpx" and value == 0:
+                lost += 1
             elif sensor == "state" and value == 1:
                 state = 1
                 freeze_start = t - MIN_BOUT_MS
-                print("\r{}{:7.1f} s  >>> FREEZING (still since {:.1f} s){}".format(
-                    GREEN, t / 1000, freeze_start / 1000, RESET).ljust(110))
+                print("\r\033[2K{}{:7.1f} s  >>> FREEZING (still since {:.1f} s){}".format(
+                    GREEN, t / 1000, freeze_start / 1000, RESET))
             elif sensor == "state" and value == 0:
                 state = 0
             elif sensor == "bout_ms":
                 bouts.append(value)
                 freeze_start = None
-                print("\r{}{:7.1f} s  <<< moving again - freezing bout lasted {:.1f} s{}".format(
-                    YELLOW, t / 1000, value / 1000, RESET).ljust(110))
+                print("\r\033[2K{}{:7.1f} s  <<< moving again - freezing bout lasted {:.1f} s{}".format(
+                    YELLOW, t / 1000, value / 1000, RESET))
 
-            if sensor in ("bright", "state", "bout_ms"):
+            if sensor in ("objpx", "state", "bout_ms"):
                 now = (t - freeze_start) / 1000 if state and freeze_start is not None else 0.0
                 total = (sum(bouts) / 1000) + now
                 label = GREEN + "FREEZING" + RESET if state else "moving  "
-                sys.stdout.write("\r{:7.1f} s  motion {:>8,} [{}]  {}  now {:5.1f} s  total {:6.1f} s  bouts {} ".format(
-                    t / 1000, int(motion), bar(motion), label, now, total, len(bouts)))
+                if DETECT == "track":
+                    if x is None:
+                        where = "object lost     "
+                    else:
+                        where = "x {:5.1f} y {:5.1f}".format(x, y)
+                    sys.stdout.write("\r\033[2K{:7.1f} s  {}  move {:5.2f} px [{}]  {}  now {:5.1f} s  total {:6.1f} s  bouts {} ".format(
+                        t / 1000, where, move or 0, bar(move or 0, MOVE_T), label, now, total, len(bouts)))
+                else:
+                    sys.stdout.write("\r\033[2K{:7.1f} s  motion {:>8,} [{}]  changed {:>5,} px  {}  now {:5.1f} s  total {:6.1f} s  bouts {} ".format(
+                        t / 1000, int(motion), bar(motion, THRESHOLD), int(changed), label, now, total, len(bouts)))
                 sys.stdout.flush()
     except KeyboardInterrupt:
         pass
@@ -182,8 +217,12 @@ def main():
     total = sum(all_bouts) / 1000
     print("\n\n" + BOLD + "Session summary" + RESET)
     print("  recording length     {:.1f} s ({} frames)".format(duration, len(motions)))
-    print("  threshold            {} (motion score below = still), minimum bout {:.1f} s".format(
-        THRESHOLD, MIN_BOUT_MS / 1000))
+    if DETECT == "track":
+        print("  rule                 object moves < {} px per frame = still, minimum bout {:.1f} s".format(
+            MOVE_T, MIN_BOUT_MS / 1000))
+    else:
+        print("  threshold            {} (motion score below = still), minimum bout {:.1f} s".format(
+            THRESHOLD, MIN_BOUT_MS / 1000))
     print("  freezing bouts       {}{}".format(len(all_bouts), " (last one still running at stop)" if ongoing else ""))
     if all_bouts:
         print("  bout lengths (s)     " + ", ".join("{:.1f}".format(b / 1000) for b in all_bouts))
@@ -201,6 +240,14 @@ def main():
     if motions:
         print("  motion score         median {:,.0f}, max {:,.0f}".format(
             statistics.median(motions), max(motions)))
+    if moves:
+        print("  object movement      median {:.2f} px/frame, max {:.2f}; path length {:.0f} px".format(
+            statistics.median(moves), max(moves), sum(moves)))
+    if lost:
+        print("  object not found     in {} frame(s)".format(lost))
+    if changes:
+        print("  changed pixels       median {:,.0f}, max {:,.0f} (of 9,216)".format(
+            statistics.median(changes), max(changes)))
     if outfile:
         print("  log saved            " + outfile)
 

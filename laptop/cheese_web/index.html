@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cat &amp; Mouse · Cheese Hunt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #1d2134; --panel: #282d46; --panel2: #313756; --line: #3d4466;
+    --text: #f5f1e8; --muted: #a9aecb; --cheese: #f6c343; --cheese-dark: #c48a1c;
+    --cat: #f0997b; --danger: #ef4f55; --warn: #f5a524; --safe: #3fb97e; --accent: #8fa3ff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font-family: "Nunito", "Segoe UI", system-ui, sans-serif;
+         display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; gap: 24px; padding: 14px 28px; }
+  .logo { display: flex; align-items: baseline; gap: 12px; margin-right: auto; }
+  .logo h1 { margin: 0; font-size: 30px; font-weight: 900; letter-spacing: .5px; }
+  .logo span { color: var(--cheese); font-weight: 700; font-size: 18px; }
+  .pills { display: flex; gap: 8px; }
+  .pill { padding: 6px 12px; border-radius: 999px; background: var(--panel); color: var(--muted);
+          font-weight: 700; font-size: 15px; border: 2px solid transparent; }
+  .pill.now { border-color: var(--cheese); color: var(--text); }
+  .pill.done { background: var(--safe); color: #0d2a1c; }
+  .stat { text-align: right; }
+  .stat b { display: block; font-size: 28px; font-weight: 900; line-height: 1; }
+  .stat small { color: var(--muted); font-size: 13px; }
+  .best-stat b { color: var(--cheese); }
+  .best-stat.beat b { color: var(--safe); }
+  .best-stat.beat small { color: var(--safe); font-weight: 700; }
+  .bestcard { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; padding: 10px 14px; border-radius: 14px;
+              background: rgba(246,195,67,.14); border: 2px solid var(--cheese); }
+  .bestcard:empty { display: none; }
+  .bestcard .medal { font-size: 28px; line-height: 1; }
+  .bestcard b.pts { font-size: 26px; font-weight: 900; color: var(--cheese); }
+  .bestcard small { display: block; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .newrec { display: inline-block; margin: 2px 0 8px; padding: 6px 12px; border-radius: 10px; background: var(--safe);
+            color: #0d2a1c; font-weight: 900; font-size: 16px; animation: pulse 1s infinite; }
+  .newrec:empty { display: none; }
+  .sound { background: var(--panel); color: var(--muted); border: 0; border-radius: 10px; padding: 8px 12px;
+           font: inherit; font-size: 14px; cursor: pointer; }
+  main { flex: 1; display: grid; grid-template-columns: 1fr 400px; gap: 24px; padding: 4px 28px 22px; min-height: 0; }
+  .arena-wrap { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; }
+  .arena-box { position: relative; height: min(100%, calc(100vw - 480px)); aspect-ratio: 1; border-radius: 22px;
+               box-shadow: 0 0 0 6px var(--panel); transition: box-shadow .2s; }
+  canvas { width: 100%; height: 100%; display: block; border-radius: 22px; }
+  body.cat-warn .arena-box { box-shadow: 0 0 0 8px var(--warn), 0 0 40px var(--warn); }
+  body.cat-watch .arena-box, body.cat-peek .arena-box { box-shadow: 0 0 0 8px var(--danger), 0 0 50px var(--danger); }
+  .banner { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); padding: 10px 22px; border-radius: 14px;
+            font-weight: 900; font-size: 22px; background: rgba(29,33,52,.85); white-space: nowrap; pointer-events: none; }
+  .banner:empty { display: none; }
+  body.cat-warn .banner { background: var(--warn); color: #2b1a00; animation: shake .25s infinite; }
+  body.cat-watch .banner, body.cat-peek .banner { background: var(--danger); color: #fff; }
+  .big { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center;
+         font-size: 150px; font-weight: 900; color: var(--bg); pointer-events: none; text-shadow: 0 4px 0 rgba(0,0,0,.08); }
+  .big small { display: block; font-size: 30px; }
+  aside { background: var(--panel); border-radius: 22px; padding: 20px 22px 56px; overflow: auto; min-height: 0; }
+  aside > section { display: none; }
+  body.ph-idle #intro, body.ph-countdown #play, body.ph-play #play, body.ph-over #result,
+  body.ph-connecting #connect, body.ph-error #connect { display: block; }
+  h2 { margin: 0 0 12px; font-size: 24px; font-weight: 900; }
+  ol.rules { margin: 0 0 8px; padding: 0; list-style: none; counter-reset: r; }
+  ol.rules li { counter-increment: r; position: relative; padding: 0 0 7px 38px; line-height: 1.3; font-size: 15px; }
+  ol.rules li::before { content: counter(r); position: absolute; left: 0; top: -2px; width: 26px; height: 26px; border-radius: 50%;
+                        background: var(--cheese); color: #3a2800; font-weight: 900; display: flex; align-items: center; justify-content: center; }
+  ol.rules b { color: var(--cheese); }
+  .hint { color: var(--muted); font-size: 14px; line-height: 1.4; }
+  label.name { display: block; margin: 6px 0 6px; font-weight: 700; }
+  input[type=text] { width: 100%; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--line); background: var(--bg);
+                     color: var(--text); font: inherit; font-size: 18px; }
+  input[type=text]:focus { outline: none; border-color: var(--cheese); }
+  .check { margin: 10px 0; padding: 8px 12px; border-radius: 12px; background: var(--panel2); font-weight: 700; }
+  .check.ok { color: var(--safe); } .check.bad { color: var(--warn); }
+  .press { margin: 10px 0 6px; padding: 14px; border-radius: 16px; text-align: center; font-weight: 900; font-size: 20px;
+           background: var(--cheese); color: #3a2800; animation: pulse 1.4s infinite; }
+  .catcard { display: flex; align-items: center; gap: 16px; padding: 14px; border-radius: 18px; background: var(--panel2); }
+  .catcard svg { width: 110px; height: 100px; flex: none; }
+  .catstate { font-size: 22px; font-weight: 900; line-height: 1.2; }
+  .catstate small { display: block; font-size: 14px; color: var(--muted); font-weight: 700; margin-top: 4px; }
+  .eyes-open, .zzz { transition: opacity .15s; }
+  body:not(.cat-watch):not(.cat-peek):not(.cat-warn) .eyes-open { opacity: 0; }
+  body.cat-watch .eyes-closed, body.cat-peek .eyes-closed, body.cat-warn .eyes-closed { opacity: 0; }
+  body.cat-watch .zzz, body.cat-peek .zzz, body.cat-warn .zzz { opacity: 0; }
+  body.cat-warn .catcard svg { animation: wobble .2s infinite; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 14px 0; }
+  .tile { background: var(--panel2); border-radius: 14px; padding: 10px; text-align: center; }
+  .tile b { display: block; font-size: 26px; font-weight: 900; }
+  .tile small { color: var(--muted); font-size: 13px; }
+  .goal { font-size: 15px; color: var(--muted); margin-bottom: 10px; }
+  .goal b { color: var(--text); }
+  ul.feed { list-style: none; margin: 0; padding: 0; }
+  ul.feed li { padding: 7px 10px; border-radius: 10px; margin-bottom: 6px; background: var(--panel2); font-weight: 700; font-size: 15px; }
+  ul.feed li.cheese { color: var(--cheese); } ul.feed li.caught, ul.feed li.peek, ul.feed li.watch, ul.feed li.watch2 { color: var(--danger); }
+  ul.feed li.safe, ul.feed li.win { color: var(--safe); } ul.feed li.tone { color: var(--warn); }
+  .result-title { font-size: 40px; font-weight: 900; margin: 0 0 4px; }
+  .result-title.won { color: var(--cheese); } .result-title.lost { color: var(--danger); }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th { text-align: left; color: var(--muted); font-weight: 700; padding: 6px 6px; border-bottom: 1px solid var(--line); }
+  td { padding: 6px 6px; border-bottom: 1px solid var(--line); }
+  tr.me td { background: rgba(246,195,67,.18); font-weight: 900; }
+  td.num, th.num { text-align: right; }
+  h3 { margin: 18px 0 8px; font-size: 17px; }
+  .lat { margin: 0; padding: 0; list-style: none; }
+  .lat li { display: flex; justify-content: space-between; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 15px; }
+  .simbar { display: none; position: fixed; left: 50%; bottom: 10px; transform: translateX(-50%); background: var(--accent); color: #101632;
+            padding: 8px 14px; border-radius: 12px; font-weight: 700; font-size: 14px; gap: 10px; align-items: center; }
+  body.sim .simbar { display: flex; }
+  .simbar button { font: inherit; border: 0; border-radius: 8px; padding: 6px 12px; background: #101632; color: #fff; cursor: pointer; }
+  .err { color: var(--danger); font-weight: 700; line-height: 1.4; }
+  @keyframes pulse { 0%,100% { transform: scale(1); } 50% { transform: scale(1.015); } }
+  @keyframes shake { 0%,100% { transform: translateX(-50%) rotate(0); } 25% { transform: translateX(-50%) rotate(-2deg); } 75% { transform: translateX(-50%) rotate(2deg); } }
+  @keyframes wobble { 0%,100% { transform: rotate(0); } 25% { transform: rotate(-4deg); } 75% { transform: rotate(4deg); } }
+  .catcard svg { transform-origin: center; }
+</style>
+</head>
+<body class="ph-connecting">
+<header>
+  <div class="logo"><h1>Cat &amp; Mouse</h1><span>cheese hunt</span></div>
+  <div class="pills" id="pills"></div>
+  <div class="stat best-stat" id="hBestBox"><b id="hBest">—</b><small id="hBestLbl">high score</small></div>
+  <div class="stat"><b id="hScore">0</b><small>points</small></div>
+  <div class="stat"><b id="hTime">0.0</b><small>seconds</small></div>
+  <button class="sound" id="soundBtn">Browser sound: off</button>
+</header>
+<main>
+  <div class="arena-wrap">
+    <div class="arena-box">
+      <canvas id="arena"></canvas>
+      <div class="banner" id="banner"></div>
+      <div class="big" id="big"></div>
+    </div>
+  </div>
+  <aside>
+    <section id="connect">
+      <h2>Connecting to the boards…</h2>
+      <p>Cat: <b id="stCat">—</b></p>
+      <p>Camera: <b id="stCam">—</b></p>
+      <p class="err" id="stErr"></p>
+      <p class="hint">If nothing happens: close the port in MicroPico (Disconnect), check both USB cables and start the game again.</p>
+    </section>
+
+    <section id="intro">
+      <h2>How to play</h2>
+      <ol class="rules">
+        <li>Move the paper mouse with the stick and watch <b>the screen</b>: the dot follows it.</li>
+        <li>While the cat sleeps, collect <b>cheese</b> (+10). After 2 pieces it will wake up soon.</li>
+        <li>A beep means <b>FREEZE!</b> The warning gets shorter: 0.7 → 0.5 → 0.3 s.</li>
+        <li>When the cat watches, move and it <b>catches</b> you. Stay still: +20.</li>
+        <li>It is tricky: it may <b>look back again</b> without a beep, or <b>peek</b> while asleep (a peek only catches running mice).</li>
+        <li>Survive <b>3 rounds</b> to win! Ranking: points first, then time.</li>
+      </ol>
+      <label class="name" for="name">What is your name?</label>
+      <input type="text" id="name" maxlength="20" placeholder="Player name (optional)" autocomplete="off">
+      <div class="check" id="mouseCheck">Looking for the mouse…</div>
+      <div class="press">Press the START button on the cat box</div>
+      <h3>High scores</h3>
+      <div class="bestcard" id="bestIntro"></div>
+      <table id="lbIntro"></table>
+    </section>
+
+    <section id="play">
+      <div class="catcard">
+        <svg viewBox="0 0 120 110" aria-hidden="true">
+          <path d="M20 46 L28 6 L54 32 Z" fill="#f0997b" stroke="#712b13" stroke-width="2"/>
+          <path d="M100 46 L92 6 L66 32 Z" fill="#f0997b" stroke="#712b13" stroke-width="2"/>
+          <path d="M28 38 L31 18 L44 32 Z" fill="#f4c0d1"/><path d="M92 38 L89 18 L76 32 Z" fill="#f4c0d1"/>
+          <circle cx="60" cy="62" r="44" fill="#f0997b" stroke="#712b13" stroke-width="2"/>
+          <g class="eyes-open">
+            <ellipse cx="44" cy="56" rx="10" ry="12" fill="#fff" stroke="#2c2c2a" stroke-width="1.5"/>
+            <ellipse cx="76" cy="56" rx="10" ry="12" fill="#fff" stroke="#2c2c2a" stroke-width="1.5"/>
+            <ellipse cx="44" cy="58" rx="4" ry="9" fill="#2c2c2a"/><ellipse cx="76" cy="58" rx="4" ry="9" fill="#2c2c2a"/>
+          </g>
+          <g class="eyes-closed" fill="none" stroke="#2c2c2a" stroke-width="3" stroke-linecap="round">
+            <path d="M34 58 Q44 66 54 58"/><path d="M66 58 Q76 66 86 58"/>
+          </g>
+          <path d="M54 74 L66 74 L60 81 Z" fill="#d4537e"/>
+          <path d="M60 81 Q54 90 46 87 M60 81 Q66 90 74 87" fill="none" stroke="#2c2c2a" stroke-width="2"/>
+          <path d="M34 78 L8 72 M34 84 L8 88 M86 78 L112 72 M86 84 L112 88" stroke="#2c2c2a" stroke-width="1.5"/>
+          <text class="zzz" x="96" y="26" font-size="18" font-weight="900" fill="#8fa3ff">z</text>
+          <text class="zzz" x="106" y="14" font-size="14" font-weight="900" fill="#8fa3ff">z</text>
+        </svg>
+        <div class="catstate" id="catState">The cat is asleep<small>collect cheese</small></div>
+      </div>
+      <div class="grid3">
+        <div class="tile"><b id="tCheese">0</b><small>cheese</small></div>
+        <div class="tile"><b id="tRound">1/3</b><small>round</small></div>
+        <div class="tile"><b id="tWarn">0.7</b><small>warning, s</small></div>
+      </div>
+      <div class="goal" id="goal"></div>
+      <ul class="feed" id="feed"></ul>
+    </section>
+
+    <section id="result">
+      <p class="result-title" id="rTitle"></p>
+      <div class="newrec" id="rNewRec"></div>
+      <p class="hint" id="rSub"></p>
+      <div class="grid3">
+        <div class="tile"><b id="rScore">0</b><small>points</small></div>
+        <div class="tile"><b id="rTime">0</b><small>seconds</small></div>
+        <div class="tile"><b id="rCheese">0</b><small>cheese</small></div>
+      </div>
+      <h3>How fast the mouse froze after the beep</h3>
+      <ul class="lat" id="rLat"></ul>
+      <h3>High scores</h3>
+      <div class="bestcard" id="bestResult"></div>
+      <table id="lbResult"></table>
+      <div class="press">Press START to play again</div>
+    </section>
+  </aside>
+</main>
+<div class="simbar">Simulation: move the computer mouse over the arena · Space = START button <button id="simBtn">START</button></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const fmt = (v, d = 1) => Number(v).toFixed(d);
+let snap = null, lastEvent = -1, soundOn = false, soundForced = false, actx = null;
+let disp = null, particles = [], prevPhase = null;
+
+// ---------- sound (browser) ----------
+function audio() { if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)(); if (actx.state === "suspended") actx.resume(); return actx; }
+function beep(freq, ms, at = 0, vol = 0.06, type = "square") {
+  if (!soundOn) return;
+  const a = audio(), t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
+  o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + ms / 1000);
+  o.connect(g).connect(a.destination); o.start(t); o.stop(t + ms / 1000 + 0.02);
+}
+function tune(notes) { let at = 0; for (const [f, ms] of notes) { if (f) beep(f, ms, at); at += (ms + 20) / 1000; } }
+const SOUNDS = {
+  countdown: () => beep(1200, 120), cheese: () => { beep(1568, 60); beep(2093, 120, 0.08); },
+  safe: () => tune([[1319, 90], [1760, 140]]), win: () => tune([[1047, 120], [1319, 120], [1568, 120], [2093, 350]]),
+  lose: () => tune([[523, 200], [0, 40], [392, 200], [0, 40], [262, 450]]),
+};
+function setSound(on) { soundOn = on; $("soundBtn").textContent = "Browser sound: " + (on ? "on" : "off"); if (on) audio(); }
+$("soundBtn").onclick = () => { soundForced = true; setSound(!soundOn); };
+document.addEventListener("pointerdown", () => { if (actx) actx.resume(); }, { once: true });
+
+// ---------- server connection ----------
+const es = new EventSource("/events");
+es.onmessage = m => { snap = JSON.parse(m.data); render(); };
+es.onerror = () => { $("banner").textContent = "No connection to the game program. Is it running?"; };
+
+function post(url, body) { fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {}); }
+
+let nameTimer = null;
+$("name").addEventListener("input", () => { clearTimeout(nameTimer); nameTimer = setTimeout(() => post("/name", { name: $("name").value }), 250); });
+
+// simulation: computer mouse = paper mouse, Space = START button
+let lastSim = 0;
+$("arena").addEventListener("pointermove", e => {
+  if (!snap || !snap.sim) return;
+  const now = performance.now(); if (now - lastSim < 40) return; lastSim = now;
+  const r = $("arena").getBoundingClientRect();
+  post("/sim/mouse", { x: (e.clientX - r.left) / r.width * snap.frame, y: (e.clientY - r.top) / r.height * snap.frame });
+});
+$("arena").addEventListener("pointerleave", () => { if (snap && snap.sim) post("/sim/mouse", { x: null }); });
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && e.target.tagName !== "INPUT" && snap && snap.sim) { e.preventDefault(); post("/sim/button", {}); }
+});
+$("simBtn").onclick = () => post("/sim/button", {});
+
+// ---------- page state ----------
+const PLAY = ["sleep", "peek", "warn", "watch", "settle", "watch2", "between"];
+const CAT = {
+  sleep: ["cat-sleep", "The cat is asleep", "collect cheese"], between: ["cat-sleep", "The cat is asleep", "new round"],
+  settle: ["cat-away", "The cat turned away", "careful…"], warn: ["cat-warn", "FREEZE!", "the cat is waking up"],
+  watch: ["cat-watch", "The cat is watching!", "don't move"], watch2: ["cat-watch", "It looked back!", "don't move"],
+  peek: ["cat-peek", "It's peeking!", "don't run"],
+};
+const ICON = { cheese: "🧀", tone: "🔔", watch: "👀", watch2: "👀", peek: "👁", safe: "✅", caught: "🙀", win: "🏆", round: "▶", next: "▶", peek_end: "😴", countdown: "⏱", lose: "🙀" };
+
+function render() {
+  const s = snap, ph = s.phase;
+  const group = PLAY.includes(ph) ? "ph-play" : "ph-" + ph;
+  const cat = CAT[ph] || ["cat-sleep", "The cat is asleep", ""];
+  document.body.className = group + " " + (PLAY.includes(ph) ? cat[0] : "cat-sleep") + (s.sim ? " sim" : "");
+  if (s.sim && !soundForced && !soundOn) setSound(true);
+
+  // header
+  const pills = s.warn_ms.map((w, i) => {
+    const r = i + 1, cls = (ph === "over" && s.result && i < s.result.rounds) || (PLAY.includes(ph) && r < s.round) ? "done" : (r === s.round && PLAY.includes(ph) ? "now" : "");
+    return `<span class="pill ${cls}">${r} · ${fmt(w / 1000)} s</span>`;
+  }).join("");
+  if ($("pills").innerHTML !== pills) $("pills").innerHTML = pills;
+  $("hScore").textContent = s.score;
+  // high score: the best of all games; turns green while the player is beating it
+  const beating = PLAY.includes(ph) && s.score > (s.best ? s.best.score : 0);
+  $("hBest").textContent = beating ? s.score : (s.best ? s.best.score : "—");
+  $("hBestLbl").textContent = beating ? "new high score!" : "high score";
+  $("hBestBox").classList.toggle("beat", beating);
+  const bc = bestCard(s.best);
+  if ($("bestIntro").innerHTML !== bc) $("bestIntro").innerHTML = bc;
+  if ($("bestResult").innerHTML !== bc) $("bestResult").innerHTML = bc;
+  $("hTime").textContent = fmt(s.time_s);
+
+  // connection
+  $("stCat").textContent = s.status.cat; $("stCam").textContent = s.status.camera; $("stErr").textContent = s.status.error || "";
+
+  // intro
+  const m = s.mouse;
+  $("mouseCheck").className = "check " + (m.found ? "ok" : "bad");
+  $("mouseCheck").textContent = m.found ? "✓ The camera sees the mouse. Move it: does the dot follow?"
+                                       : "The camera can't see the mouse. Put it on the sheet under the camera.";
+  if (prevPhase === "over" && ph === "idle") $("name").value = "";
+
+  // play panel
+  $("catState").innerHTML = `${cat[1]}<small>${cat[2]}</small>`;
+  $("tCheese").textContent = s.cheese_total;
+  $("tRound").textContent = `${Math.max(1, s.round)}/${s.rounds}`;
+  $("tWarn").textContent = fmt(s.warn_ms[Math.max(0, s.round - 1)] / 1000);
+  $("goal").innerHTML = ph === "sleep" || ph === "peek"
+    ? (s.cheese_round < s.cheese_to_wake ? `Collect <b>${s.cheese_to_wake - s.cheese_round}</b> more cheese and the cat will wake up soon`
+                                         : `The cat is about to wake up… you can still grab cheese`) : "";
+
+  // banner and big text over the arena
+  let banner = "", big = "";
+  if (ph === "idle") big = m.found ? "" : "";
+  if (ph === "countdown") big = s.countdown || "";
+  if (ph === "warn") banner = "FREEZE!";
+  if (ph === "watch" || ph === "watch2") banner = "The cat is watching!";
+  if (ph === "peek") banner = "The cat is peeking!";
+  if (ph === "between") banner = `Round ${s.round + 1}: warning ${fmt(s.warn_ms[s.round] / 1000)} s`;
+  if (PLAY.includes(ph) && !m.found) banner = "The camera can't see the mouse";
+  if (ph === "over" && s.result) big = s.result.won ? "YOU WIN!" : "CAUGHT!";
+  if (ph === "idle") banner = "Press START on the cat box";
+  $("banner").textContent = banner;
+  $("big").innerHTML = big;
+  $("big").style.fontSize = ph === "over" ? "84px" : "150px";
+  $("big").style.color = ph === "over" ? (s.result && s.result.won ? "#c48a1c" : "#ef4f55") : "var(--bg)";
+
+  // events
+  const fresh = s.events.filter(e => e.id > lastEvent);
+  if (lastEvent < 0) { lastEvent = s.events.length ? s.events[s.events.length - 1].id : 0; }
+  else for (const e of fresh) {
+    lastEvent = e.id;
+    if (e.kind === "cheese" && e.x != null) particles.push({ x: e.x, y: e.y, t: performance.now() });
+    if (e.kind === "tone") beep(1800, e.ms || 600, 0, 0.05);
+    if (SOUNDS[e.kind]) SOUNDS[e.kind]();
+  }
+  const feed = s.events.filter(e => !["countdown", "peek_end"].includes(e.kind)).slice(-7).reverse()
+    .map(e => `<li class="${e.kind}">${ICON[e.kind] || "•"} ${esc(e.text)}</li>`).join("");
+  if ($("feed").innerHTML !== feed) $("feed").innerHTML = feed;
+
+  // result
+  if (ph === "over" && s.result) {
+    const r = s.result;
+    $("rTitle").className = "result-title " + (r.won ? "won" : "lost");
+    $("rTitle").textContent = r.won ? "🏆 You win!" : "🙀 Caught!";
+    $("rSub").textContent = `${r.name}: ${r.won ? "all 3 rounds survived" : "rounds survived: " + r.rounds}` + (r.rank ? ` · rank ${r.rank}` : "");
+    $("rScore").textContent = r.score; $("rTime").textContent = fmt(r.time_s); $("rCheese").textContent = r.cheese;
+    $("rNewRec").textContent = r.new_record ? "🎉 New high score!" : "";
+    $("rLat").innerHTML = r.latencies.length ? r.latencies.map((l, i) =>
+      `<li><span>Round ${i + 1}</span><b>${l === null ? "too late" : l === 0 ? "already still" : l + " ms"}</b></li>`).join("")
+      : "<li><span>the game ended before the first beep</span></li>";
+  }
+  const lb = lbTable(s.leaderboard, s.result);
+  if ($("lbResult").innerHTML !== lb) { $("lbResult").innerHTML = lb; }
+  const lbi = lbTable(s.leaderboard.slice(0, 3), null);
+  if ($("lbIntro").innerHTML !== lbi) { $("lbIntro").innerHTML = lbi; }
+  prevPhase = ph;
+}
+
+function bestCard(b) {
+  if (!b) return "";
+  return `<span class="medal">🥇</span><div><b class="pts">${b.score}</b> <b>${esc(b.player)}</b>
+    <small>High score · ${fmt(b.time_s)} s · ${b.result === "won" ? "won the game" : "caught in the end"}</small></div>`;
+}
+function esc(t) { const d = document.createElement("div"); d.textContent = t; return d.innerHTML; }
+function lbTable(rows, me) {
+  if (!rows.length) return `<tr><td class="hint">Nobody has played yet. Be the first!</td></tr>`;
+  return `<tr><th>#</th><th>Player</th><th></th><th class="num">Points</th><th class="num">Time</th><th class="num">Reaction</th></tr>` +
+    rows.map((r, i) => `<tr class="${me && r.date === me.date && r.player === me.name ? "me" : ""}"><td>${i + 1}</td><td>${esc(r.player)}</td>
+      <td>${r.result === "won" ? "🏆" : ""}</td><td class="num">${r.score}</td><td class="num">${fmt(r.time_s)} s</td>
+      <td class="num">${r.mean_latency_ms ? r.mean_latency_ms + " ms" : "—"}</td></tr>`).join("");
+}
+
+// ---------- arena drawing ----------
+const cv = $("arena"), ctx = cv.getContext("2d");
+function fitCanvas() {
+  // keep the canvas pixels equal to its size on screen (sharp, not stretched)
+  const r = cv.getBoundingClientRect(), d = window.devicePixelRatio || 1;
+  const w = Math.round(r.width * d), h = Math.round(r.height * d);
+  if (w && h && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; }
+}
+
+function draw(now) {
+  requestAnimationFrame(draw);
+  fitCanvas();
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#fbfaf6"; ctx.fillRect(0, 0, W, H);
+  if (!snap) return;
+  const k = W / snap.frame;
+  // faint grid, like paper
+  ctx.strokeStyle = "rgba(60,70,120,0.07)"; ctx.lineWidth = 1;
+  for (let i = 8; i < snap.frame; i += 8) { ctx.beginPath(); ctx.moveTo(i * k, 0); ctx.lineTo(i * k, H); ctx.moveTo(0, i * k); ctx.lineTo(W, i * k); ctx.stroke(); }
+  // trail
+  const tr = snap.trail;
+  for (let i = 1; i < tr.length; i++) {
+    const a = i / tr.length;
+    ctx.strokeStyle = `rgba(90,96,140,${0.55 * a})`; ctx.lineWidth = Math.max(2, 0.9 * k * a); ctx.lineCap = "round";
+    ctx.beginPath(); ctx.moveTo(tr[i - 1][0] * k, tr[i - 1][1] * k); ctx.lineTo(tr[i][0] * k, tr[i][1] * k); ctx.stroke();
+  }
+  // cheese
+  if (snap.cheese) drawCheese(snap.cheese[0] * k, snap.cheese[1] * k, k, now);
+  // the cat's "allowed" circle
+  if (snap.anchor && ["watch", "watch2", "peek"].includes(snap.phase)) {
+    ctx.setLineDash([6, 6]); ctx.strokeStyle = "rgba(239,79,85,0.9)"; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(snap.anchor[0] * k, snap.anchor[1] * k, (snap.catch_r + 4.5) * k, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);  // mouse size + allowed shift
+  }
+  // mouse (smoothly follows the latest position)
+  const m = snap.mouse;
+  if (m.x != null) {
+    if (!disp) disp = { x: m.x, y: m.y };
+    disp.x += (m.x - disp.x) * 0.35; disp.y += (m.y - disp.y) * 0.35;
+    if (m.found) drawMouse(disp.x * k, disp.y * k, k, m.held);
+    else { ctx.setLineDash([5, 5]); ctx.strokeStyle = "#999"; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(disp.x * k, disp.y * k, 4 * k, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+           ctx.fillStyle = "#999"; ctx.font = `900 ${3.5 * k}px Nunito, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("?", disp.x * k, disp.y * k); }
+  }
+  // +10 particles
+  particles = particles.filter(p => now - p.t < 900);
+  for (const p of particles) {
+    const f = (now - p.t) / 900;
+    ctx.globalAlpha = 1 - f; ctx.fillStyle = "#c48a1c"; ctx.font = `900 ${4.5 * k}px Nunito, sans-serif`; ctx.textAlign = "center";
+    ctx.fillText("+10", p.x * k, (p.y - 3 - 8 * f) * k); ctx.globalAlpha = 1;
+  }
+}
+
+function drawCheese(x, y, k, now) {
+  const s = (1 + 0.06 * Math.sin(now / 250)) * k;
+  ctx.save(); ctx.translate(x, y); ctx.scale(s, s);
+  ctx.fillStyle = "rgba(246,195,67,0.18)"; ctx.beginPath(); ctx.arc(0, 0, snap.cheese_r, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.moveTo(-4.5, 3); ctx.lineTo(4.5, 3); ctx.lineTo(4.5, -1); ctx.lineTo(-4.5, -3.5); ctx.closePath();
+  ctx.fillStyle = "#f6c343"; ctx.fill(); ctx.lineWidth = 0.5; ctx.strokeStyle = "#c48a1c"; ctx.stroke();
+  ctx.fillStyle = "#e2a92b";
+  for (const [hx, hy, hr] of [[-1.8, 0.6, 0.8], [1.6, 1.2, 0.6], [2.4, -0.4, 0.45]]) { ctx.beginPath(); ctx.arc(hx, hy, hr, 0, 7); ctx.fill(); }
+  ctx.restore();
+}
+
+function drawMouse(x, y, k, held) {
+  ctx.save(); ctx.translate(x, y); ctx.scale(k, k);
+  if (held) { ctx.strokeStyle = "#f5a524"; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(0, 0, 5.5, 0, 7); ctx.stroke(); }
+  ctx.strokeStyle = "#555"; ctx.lineWidth = 0.4; ctx.beginPath(); ctx.moveTo(3, 0.6); ctx.quadraticCurveTo(6, 2.5, 7.5, 1); ctx.stroke();
+  ctx.fillStyle = "#f4c0d1"; for (const ex of [-2.6, -0.6]) { ctx.beginPath(); ctx.arc(ex, -2.2, 1.1, 0, 7); ctx.fill(); }
+  ctx.fillStyle = "#1a1a1a"; ctx.beginPath(); ctx.ellipse(0.4, 0.3, 3.4, 2.4, 0, 0, 7); ctx.fill();
+  ctx.beginPath(); ctx.arc(-2.6, -0.2, 1.9, 0, 7); ctx.fill();
+  ctx.restore();
+}
+requestAnimationFrame(draw);
+</script>
+</body>
+</html>
